@@ -98,6 +98,7 @@ export function adminWhatsapp(): void {
     const escolha = $('[data-quem-escolha]');
     const painel = $('[data-painel]');
     const quemNome = $('[data-quem-nome]');
+    const ordem = $('[data-ordem]');
     const abas = $('[data-abas]');
     const texto = $('[data-texto]');
     const contador = $('[data-contador]');
@@ -119,6 +120,11 @@ export function adminWhatsapp(): void {
     const marcadoEm = new Map<string, number>();
     /** Marcados nesta aba agora: continuam à vista com "Só quem falta", para dar para desfazer. */
     const recentes = new Set<string>();
+    /**
+     * Quem é quem na tela: protocolo e telefone. Só o protocolo não basta, porque ele pode se
+     * repetir na planilha (linha apagada faz o número ser reusado).
+     */
+    const idDe = (p: Pessoa): string => `${p.protocolo}|${p.telefone}`;
 
     const area = iniciarArea({ raiz, conteudo, aoEntrar: () => entrar() });
 
@@ -133,6 +139,11 @@ export function adminWhatsapp(): void {
         escolha.hidden = Boolean(quem);
         painel.hidden = !quem;
         quemNome.textContent = quem ? nomeDe(quem) : '';
+        ordem.textContent = !quem
+            ? ''
+            : quem === 'victor'
+              ? 'Sua lista vai de Z a A, e a da Gisele de A a Z: assim vocês não começam pela mesma pessoa.'
+              : 'Sua lista vai de A a Z, e a do Victor de Z a A: assim vocês não começam pela mesma pessoa.';
     }
 
     raiz.querySelectorAll<HTMLButtonElement>('[data-quem]').forEach((b) => {
@@ -186,11 +197,11 @@ export function adminWhatsapp(): void {
             mostrarFalha(r.msg ?? 'Não conseguimos carregar a lista.');
             return;
         }
-        const antigas = new Map(pessoas.map((p) => [p.protocolo, p]));
+        const antigas = new Map(pessoas.map((p) => [idDe(p), p]));
         pessoas = r.pessoas.map((p) => {
             // Marcado aqui depois que esta lista saiu do servidor: vale o que está na tela.
-            const local = antigas.get(p.protocolo);
-            if (local && (marcadoEm.get(p.protocolo) ?? 0) > inicio) return { ...p, envios: local.envios };
+            const local = antigas.get(idDe(p));
+            if (local && (marcadoEm.get(idDe(p)) ?? 0) > inicio) return { ...p, envios: local.envios };
             return p;
         });
         for (const [k, enviado] of pendentes) aplicar(k, enviado);
@@ -211,12 +222,14 @@ export function adminWhatsapp(): void {
         lista.append(p);
     }
 
-    const chave = (protocolo: string, m: ChaveMensagem): string => `${protocolo}|${m}`;
+    const chave = (p: Pessoa, m: ChaveMensagem): string => `${idDe(p)}|${m}`;
 
     /** Aplica na lista local um estado de envio (otimista ou pendente). */
     function aplicar(k: string, enviado: boolean): void {
-        const [protocolo, m] = k.split('|') as [string, ChaveMensagem];
-        const p = pessoas.find((x) => x.protocolo === protocolo);
+        const corte = k.lastIndexOf('|');
+        const id = k.slice(0, corte);
+        const m = k.slice(corte + 1) as ChaveMensagem;
+        const p = pessoas.find((x) => idDe(x) === id);
         if (!p) return;
         if (enviado) {
             if (!p.envios[m]) p.envios = { ...p.envios, [m]: { quem: quem || 'victor', em: new Date().toISOString() } };
@@ -229,7 +242,7 @@ export function adminWhatsapp(): void {
 
     async function marcar(p: Pessoa, m: ChaveMensagem, enviado: boolean): Promise<void> {
         if (!quem) return;
-        const k = chave(p.protocolo, m);
+        const k = chave(p, m);
         const antes = p.envios;
         pendentes.set(k, enviado);
         if (enviado) recentes.add(k);
@@ -239,13 +252,14 @@ export function adminWhatsapp(): void {
         const r = await area.chamar<RespostaMarcar>({
             acao: 'marcarWhatsapp',
             protocolo: p.protocolo,
+            telefone: p.telefone,
             mensagem: m,
             quem,
             enviado,
         });
         // Só o pedido mais recente desta marcação decide (tocar e desfazer rápido).
         if (pendentes.get(k) === enviado) pendentes.delete(k);
-        const alvo = pessoas.find((x) => x.protocolo === p.protocolo);
+        const alvo = pessoas.find((x) => idDe(x) === idDe(p));
         if (!r.ok || !r.envios) {
             if (alvo && !pendentes.has(k)) alvo.envios = antes;
             recentes.delete(k);
@@ -255,7 +269,7 @@ export function adminWhatsapp(): void {
             }
             return;
         }
-        marcadoEm.set(p.protocolo, Date.now());
+        marcadoEm.set(idDe(p), Date.now());
         if (alvo && !pendentes.has(k)) alvo.envios = r.envios;
         if (r.ja && r.envios[m]) {
             avisar(`${nomeDe(r.envios[m].quem)} já tinha mandado para ${p.nome}. ${rotuloEnvio(r.envios[m])}.`);
@@ -314,9 +328,12 @@ export function adminWhatsapp(): void {
             lista.append(el('p', 'nv-vazio', 'Ninguém confirmou só com celular.'));
             return;
         }
+        // Gisele percorre de A a Z e Victor de Z a A: começando juntos às 10h, os dois não
+        // abrem o WhatsApp para a mesma pessoa antes de a marcação do outro chegar.
+        const sentido = quem === 'victor' ? -1 : 1;
         const vis = pessoas
-            .filter((p) => !soFalta.checked || !p.envios[atual] || recentes.has(chave(p.protocolo, atual)))
-            .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }));
+            .filter((p) => !soFalta.checked || !p.envios[atual] || recentes.has(chave(p, atual)))
+            .sort((a, b) => sentido * a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }));
         if (!vis.length) {
             lista.append(el('p', 'nv-vazio', 'Todo mundo já recebeu esta mensagem. 🎉'));
             return;

@@ -275,3 +275,18 @@ test('reenvio do RSVP nas primeiras 24 h mantém as marcações de WhatsApp', ()
     assert.equal(l.recado, 'oi');
     assert.equal(JSON.parse(l.whatsapp_enviados).primeiro.quem, 'victor');
 });
+
+test('protocolo repetido na planilha: com o telefone, a marcação cai na pessoa certa', () => {
+    const a = ambiente();
+    linha(a, 'Ana Souza', '91992274844', 'sim', { protocolo: 'GV-0011' });
+    linha(a, 'Duplicado Protocolo', '91 99217-1027', 'sim', { protocolo: 'GV-0011' });
+    const lista = listar(a).pessoas;
+    assert.equal(lista.length, 2);
+    const r = marcar(a, 'GV-0011', { telefone: '5591992171027' });
+    assert.equal(r.ok, true);
+    const ls = a.linhas('Convidados');
+    assert.equal(ls.find((l) => l.nome === 'Ana Souza').whatsapp_enviados, '');
+    assert.equal(JSON.parse(ls.find((l) => l.nome === 'Duplicado Protocolo').whatsapp_enviados).primeiro.quem, 'victor');
+    // telefone que não é de nenhuma linha com esse protocolo: recusa, não chuta
+    assert.equal(marcar(a, 'GV-0011', { telefone: '5591900000000' }).ok, false);
+});

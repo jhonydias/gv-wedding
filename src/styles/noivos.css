@@ -361,6 +361,9 @@
     margin-block: 0 var(--e-2);
     font-size: var(--t-sm);
 }
+.nv-wa-ordem {
+    margin-block: calc(var(--e-1) * -1) var(--e-2);
+}
 .nv-wa-eu .nv-wa-link {
     margin-inline-start: var(--e-1);
 }

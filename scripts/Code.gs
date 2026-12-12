@@ -2003,7 +2003,8 @@ function listarWhatsapp_() {
 }
 
 /**
- * Marca (ou desmarca, com `enviado: false`) uma mensagem como enviada para um convidado.
+ * Marca (ou desmarca, com `enviado: false`) uma mensagem como enviada para um convidado,
+ * achado pelo protocolo e, quando vem, pelo telefone normalizado (`telefone`).
  * Grava em `whatsapp_enviados` algo como {"primeiro":{"quem":"victor","em":"2026-12-13T10:32:00.000-03:00"}}.
  *
  * Quem marcou primeiro vale: se o outro já tinha marcado, a marcação dele fica e a resposta
@@ -2026,7 +2027,13 @@ function marcarWhatsapp_(d) {
         const t = lerTabela_(ABAS.CONVIDADOS);
         const col = t.cab.indexOf('whatsapp_enviados') + 1;
         if (!col) return { ok: false, msg: 'A planilha ainda não tem a coluna whatsapp_enviados. Rode garantirEsquema() no editor.' };
-        const l = t.linhas.filter(function (x) { return String(x.protocolo || '').trim() === protocolo; })[0];
+        // Protocolo pode se repetir (linha apagada com "Excluir linha" faz o rsvp_ reusar o
+        // número): com o telefone que a tela mandou, a marcação cai na pessoa certa.
+        const telefone = String(d.telefone || '').replace(/\D/g, '');
+        const l = t.linhas.filter(function (x) {
+            return String(x.protocolo || '').trim() === protocolo &&
+                (!telefone || telefoneWhatsapp_(x.contato).telefone === telefone);
+        })[0];
         if (!l) return { ok: false, msg: 'Convidado não encontrado. Toque em Atualizar.' };
 
         const envios = enviosWhatsapp_(l.whatsapp_enviados);
