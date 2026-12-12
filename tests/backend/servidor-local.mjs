@@ -37,6 +37,12 @@ conv({ protocolo: 'GV-0004', nome: 'João Pedro Araújo', contato: '91999990000'
 conv({ protocolo: 'GV-0005', nome: 'Carla Dias', contato: 'carla@t.com', comparece: 'sim', total_pessoas: 1, recado: 'Consegui folga! Estarei lá.', criado_em: dt(3), atualizado_em: dt(3) });
 conv({ protocolo: 'GV-0006', nome: 'Tia Socorro', contato: 'socorro@uol.com.br', comparece: 'Sim', total_pessoas: 3, restricao: 'sem glúten', criado_em: dt(40), atualizado_em: dt(40) });
 conv({ protocolo: 'GV-0007', nome: 'Élio Matos', contato: 'elio@t.com', comparece: 'sim', total_pessoas: 1, criado_em: dt(1), atualizado_em: dt(1) });
+// Só com celular, nos formatos reais da planilha: aparecem em /noivos/whatsapp.
+conv({ protocolo: 'GV-0008', nome: 'Sônia Maria da Silva Lopes', contato: 91992274844, comparece: 'sim', total_pessoas: 1, criado_em: dt(30), atualizado_em: dt(30) });
+conv({ protocolo: 'GV-0009', nome: 'Joaquim Pingarilho e Letícia Carvalho', contato: '(91) 98884-7910', comparece: 'sim', total_pessoas: 1, criado_em: dt(29), atualizado_em: dt(29), whatsapp_enviados: JSON.stringify({ primeiro: { quem: 'gisele', em: dt(0).toISOString() } }) });
+conv({ protocolo: 'GV-0010', nome: 'Iann Rocha', contato: 'celular (91-99926-3162', comparece: 'sim', total_pessoas: 1, criado_em: dt(28), atualizado_em: dt(28) });
+conv({ protocolo: 'GV-0011', nome: 'Hanne Lima', contato: '9199906', comparece: 'sim', total_pessoas: 1, criado_em: dt(27), atualizado_em: dt(27) });
+conv({ protocolo: 'GV-0012', nome: 'Beatriz Ribeiro Ruffeil', contato: '71 999677176', comparece: 'sim', total_pessoas: 1, criado_em: dt(26), atualizado_em: dt(26) });
 
 const cabP = a.sheets.Pagamentos.dados[0];
 const pg = (o) => a.sheets.Pagamentos.dados.push(cabP.map((c) => o[c] ?? ''));

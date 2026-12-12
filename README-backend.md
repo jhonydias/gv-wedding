@@ -292,6 +292,28 @@ Cinco senhas erradas em 15 min bloqueiam a tela por 15 min (para todo mundo).
 > ⚠️ O GitHub **desliga workflow agendado** em repositório sem commit há 60 dias. Se os
 > presentes pararem de aparecer sozinhos: *Actions → Catálogo → Enable workflow*.
 
+### Área dos noivos: `/noivos/whatsapp` (dez/2026)
+
+Gisele e Victor mandam as mensagens de WhatsApp para quem confirmou só com celular, **os
+dois ao mesmo tempo, cada um do próprio celular**, com a mesma senha das outras telas.
+
+- A tela pergunta uma vez "Quem está enviando?" e guarda no aparelho.
+- Uma aba por mensagem (Primeiro aviso, Ano Novo, Semana do casamento, Véspera, Depois da
+  festa), com a do período já selecionada. Os textos estão em `src/data/whatsapp.ts` e são a
+  versão de cada e-mail: mudou um, muda o outro (o `npm run test:front` confere).
+- "Abrir no WhatsApp" abre a conversa com a mensagem pronta e marca o envio na coluna
+  `whatsapp_enviados` de `Convidados` (JSON: quem mandou e quando). A lista se atualiza a cada
+  30 s: um vê o que o outro já mandou. Se os dois marcam a mesma pessoa, vale o primeiro, e o
+  segundo vê o aviso.
+- Telefone que não fecha DDD + número aparece como "Número incompleto: confira na planilha".
+
+Ações do Apps Script (com a senha): `listarWhatsapp` e `marcarWhatsapp`. Depois de publicar a
+versão 25, rode **`garantirEsquema()`** no editor para criar a coluna `whatsapp_enviados` (só
+acrescenta à direita; nada é reordenado). Sem isso ela é criada no primeiro envio marcado.
+
+Para ver a tela sem tocar na planilha real: `node tests/backend/servidor-local.mjs` e
+`PUBLIC_BACKEND_URL=http://localhost:8787/ npm run build && npm run preview`.
+
 ### Cadastrar presentes de verdade
 
 Adicione linhas em `Presentes`. `id` é um slug estável (`jogo-de-jantar`) — ele vira o `txid` do

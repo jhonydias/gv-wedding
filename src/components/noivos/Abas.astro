@@ -9,13 +9,14 @@
 import { rota } from '../../lib/url';
 
 interface Props {
-    atual: 'presentes' | 'recebidos' | 'convidados';
+    atual: 'presentes' | 'recebidos' | 'convidados' | 'whatsapp';
 }
 
 const { atual } = Astro.props;
 
 const telas = [
     { id: 'convidados', rotulo: 'Convidados', href: rota('/noivos/convidados/') },
+    { id: 'whatsapp', rotulo: 'WhatsApp', href: rota('/noivos/whatsapp/') },
     { id: 'recebidos', rotulo: 'Presentes recebidos', href: rota('/noivos/recebidos/') },
     { id: 'presentes', rotulo: 'Lista de presentes', href: rota('/noivos/presentes/') },
 ] as const;

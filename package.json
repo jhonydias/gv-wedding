@@ -17,7 +17,9 @@
         "catalogo": "node tools/catalogo.mjs && node tools/imagens.mjs",
         "imagens": "node tools/imagens.mjs",
         "og": "node tools/og.mjs",
-        "test:backend": "node --test \"tests/backend/*.test.mjs\""
+        "test:backend": "node --test \"tests/backend/*.test.mjs\"",
+        "test:front": "node --test \"tests/front/*.test.mjs\"",
+        "test:build": "node --test \"tests/site/*.test.mjs\""
     },
     "dependencies": {
         "@fontsource-variable/bodoni-moda": "^5.2.8",

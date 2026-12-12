@@ -340,6 +340,145 @@
     padding-inline: 0;
 }
 
+/* --- WhatsApp (dez/2026): usado no celular, alvos de 44 px --- */
+.nv-wa-quem {
+    display: grid;
+    gap: var(--e-1);
+    margin: 0 0 var(--e-3);
+    padding: var(--e-2);
+    border: 2px solid var(--laranja);
+    border-radius: var(--raio);
+}
+.nv-wa-quem legend {
+    padding-inline: 0.35rem;
+    font-size: var(--t-lg);
+    font-family: var(--fonte-display);
+}
+.nv-wa-quem .botao {
+    min-inline-size: 8rem;
+}
+.nv-wa-eu {
+    margin-block: 0 var(--e-2);
+    font-size: var(--t-sm);
+}
+.nv-wa-eu .nv-wa-link {
+    margin-inline-start: var(--e-1);
+}
+.nv-wa-link {
+    min-block-size: 44px;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: var(--link);
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+.nv-wa-abas {
+    display: flex;
+    gap: var(--e-1);
+    margin-block-end: var(--e-2);
+    overflow-x: auto;
+    padding-block-end: 0.25rem;
+}
+.nv-wa-abas button {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    flex: 0 0 auto;
+    min-block-size: 44px;
+    padding: 0.35rem var(--e-2);
+    background: transparent;
+    border: 1px solid var(--borda);
+    border-radius: var(--raio);
+    color: var(--texto);
+    font-size: var(--t-sm);
+    font-weight: 600;
+    text-align: start;
+    cursor: pointer;
+}
+.nv-wa-abas button[aria-selected='true'] {
+    background: var(--oliva);
+    border-color: var(--oliva);
+    color: var(--creme);
+}
+.nv-wa-abas button:focus-visible {
+    outline: 2px solid var(--foco);
+    outline-offset: 3px;
+}
+.nv-wa-abas__conta {
+    font-size: var(--t-xs);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+}
+.nv-wa-abas__conta:empty {
+    display: none;
+}
+.nv-wa-texto {
+    margin-block-end: var(--e-2);
+    font-size: var(--t-sm);
+}
+.nv-wa-texto summary {
+    display: flex;
+    align-items: center;
+    min-block-size: 44px;
+    color: var(--link);
+    cursor: pointer;
+}
+.nv-wa-texto__corpo {
+    margin: 0;
+    padding: var(--e-2);
+    background: var(--bg-alt);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.nv-wa-barra {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--e-1) var(--e-2);
+    margin-block-end: var(--e-2);
+}
+.nv-wa-contador {
+    margin: 0;
+    font-family: var(--fonte-display);
+    font-size: var(--t-lg);
+    font-variant-numeric: tabular-nums;
+}
+.nv-wa-falta {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-block-size: 44px;
+    font-size: var(--t-sm);
+    cursor: pointer;
+}
+.nv-wa-falta input {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    accent-color: var(--oliva);
+}
+.nv-wa-acoes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--e-1) var(--e-2);
+}
+.nv-wa-abrir {
+    flex: 1 1 14rem;
+}
+/* Enviado: esmaecido sem opacity no texto, que derrubaria o contraste (ver Atalhos.astro). */
+.nv-wa-item--feito {
+    background: transparent;
+    border: 1px dashed var(--borda);
+    border-inline-start: 3px solid var(--oliva);
+}
+.nv-wa-item--feito .nv-item__nome {
+    font-weight: 400;
+}
+
 @media print {
     .nv-cabeca,
     .nv-barra,

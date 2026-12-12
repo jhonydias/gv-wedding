@@ -249,7 +249,7 @@ export function criarAmbiente({ presentes = [], pagamentos = [], fetchImagem, co
             ' varrerPagamentos, conciliar_, configurarMercadoPago, testePreferencia, enviarCampanha, lerAba_,' +
             ' ligarTesteMercadoPago, desligarMercadoPago, limparTesteMercadoPago,' +
             ' campanhaDaVez_, primeiroNome_, corpoHtml_, corpoTexto_, assuntoDe_, problemaNaData_, CAMPANHAS, agendarDomingo, config_,' +
-            ' rodarCampanhas, moldura_ };',
+            ' rodarCampanhas, moldura_, telefoneWhatsapp_, garantirEsquema };',
         ctx,
     );
 

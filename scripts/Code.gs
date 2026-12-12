@@ -59,6 +59,9 @@ const COLUNAS = {
         'protocolo', 'nome', 'contato', 'comparece', 'acompanhantes', 'total_pessoas',
         'restricao', 'recado', 'criado_em', 'atualizado_em', 'mesa',
         'emails_enviados', 'descadastrado',
+        // Dez/2026: quem já recebeu cada mensagem de WhatsApp, e quem mandou (JSON pequeno).
+        // Gravada só por `marcarWhatsapp_`.
+        'whatsapp_enviados',
     ],
     Config: ['chave', 'valor'],
     Log: ['carimbo', 'nivel', 'acao', 'detalhe'],
@@ -138,6 +141,13 @@ const CAMPANHAS = [
  * separados por vírgula; vazia = ninguém) substitui esta lista sem republicar.
  */
 const PROTOCOLOS_FORA = ['GV-0001', 'GV-0002', 'GV-0003', 'GV-0042', 'GV-0043'];
+
+/** A lista de fora em vigor: a da Config, se a chave existe (mesmo vazia), ou a do código. */
+function protocolosFora_(cfg) {
+    return cfg.campanha_fora === undefined
+        ? PROTOCOLOS_FORA
+        : String(cfg.campanha_fora).split(',').map(function (p) { return p.trim(); }).filter(Boolean);
+}
 
 /** Coordenadas da entrada do Espaço FRA. Iguais a `EVENTO.local` em `src/data/event.ts`. */
 const LOCAL_COORDS = { lat: -1.443622, lng: -48.488787 };
@@ -250,7 +260,7 @@ function doGet(e) {
             case 'ping':
                 return json_({
                     ok: true,
-                    versao: '24.0',
+                    versao: '25.0',
                     hora: new Date().toISOString(),
                     pagamento: modoPagamento_(config_()),
                     mp: mpToken_() ? (PropertiesService.getScriptProperties().getProperty('mp_ambiente') || '?') : 'sem_token',
@@ -509,7 +519,7 @@ function rsvp_(bruto) {
         aba.getRange(l._linha, 1, 1, COLUNAS.Convidados.length).setValues([[
             l.protocolo, d.nome, d.contato, d.comparece, '', total,
             d.restricao, d.recado, l.criado_em, agora, l.mesa || '',
-            l.emails_enviados || '', false,
+            l.emails_enviados || '', false, l.whatsapp_enviados || '',
         ]]);
         log_('info', 'rsvp:atualizado', l.protocolo);
         return json_({ ok: true, protocolo: String(l.protocolo), msg: 'Confirmação atualizada!' });
@@ -518,7 +528,7 @@ function rsvp_(bruto) {
     const protocolo = 'GV-' + String(aba.getLastRow()).padStart(4, '0');
     aba.appendRow([
         protocolo, d.nome, d.contato, d.comparece, '', total,
-        d.restricao, d.recado, agora, agora, '', '', false,
+        d.restricao, d.recado, agora, agora, '', '', false, '',
     ]);
 
     enviarConfirmacao_(protocolo, d);
@@ -593,6 +603,7 @@ const ACOES_ADMIN = [
     'entrar', 'listarPresentes', 'criarPresente', 'editarPresente', 'apagarPresente',
     'listarRecebidos', // task 22 §8
     'listarConvidados', // task 24
+    'listarWhatsapp', 'marcarWhatsapp', // dez/2026: envio de WhatsApp pelos noivos
 ];
 
 /**
@@ -704,6 +715,10 @@ function admin_(d) {
             return { ok: true, recebidos: listarRecebidos_() };
         case 'listarConvidados':
             return listarConvidados_();
+        case 'listarWhatsapp':
+            return listarWhatsapp_();
+        case 'marcarWhatsapp':
+            return marcarWhatsapp_(d);
     }
 
     let r;
@@ -1247,14 +1262,15 @@ function mpFetch_(metodo, caminho, corpo, chaveIdempotencia) {
 }
 
 /**
- * Acrescenta à direita as colunas que faltam em `Pagamentos` e `Presentes`, sem tocar em
- * nenhuma linha. Roda sozinha antes da primeira escrita (cacheada por 6 h), para que o
- * deploy desta task não dependa de alguém lembrar de rodar uma função no editor.
+ * Acrescenta à direita as colunas que faltam em `Pagamentos`, `Presentes` e `Convidados`,
+ * sem tocar em nenhuma linha nem reordenar nada. Roda sozinha antes da primeira escrita
+ * (cacheada por 6 h), para que o deploy não dependa de alguém lembrar de rodar uma função no
+ * editor. A chave do cache muda quando entra coluna nova (`esquema_25`: whatsapp_enviados).
  */
 function garantirEsquema_() {
     const cache = CacheService.getScriptCache();
-    if (cache.get('esquema_22')) return;
-    [ABAS.PAGAMENTOS, ABAS.PRESENTES].forEach(function (nome) {
+    if (cache.get('esquema_25')) return;
+    [ABAS.PAGAMENTOS, ABAS.PRESENTES, ABAS.CONVIDADOS].forEach(function (nome) {
         const aba = aba_(nome);
         const ultima = Math.max(aba.getLastColumn(), 1);
         const cab = aba.getRange(1, 1, 1, ultima).getValues()[0].map(String);
@@ -1269,7 +1285,20 @@ function garantirEsquema_() {
         }
         log_('info', 'garantirEsquema', nome + ': +' + faltam.join(', '));
     });
-    cache.put('esquema_22', '1', 21600);
+    cache.put('esquema_25', '1', 21600);
+}
+
+/**
+ * Para rodar no editor depois de publicar uma versão com coluna nova (dez/2026:
+ * `whatsapp_enviados` em Convidados). Ignora o cache e devolve o cabeçalho de cada aba.
+ */
+function garantirEsquema() {
+    CacheService.getScriptCache().remove('esquema_25');
+    garantirEsquema_();
+    return [ABAS.PAGAMENTOS, ABAS.PRESENTES, ABAS.CONVIDADOS].map(function (nome) {
+        const aba = aba_(nome);
+        return nome + ': ' + aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0].join(', ');
+    }).join('\n');
 }
 
 // ---------------------------------------------------------------- checkout
@@ -1888,6 +1917,132 @@ function listarConvidados_() {
     };
 }
 
+
+// ---------------------------------------------------------------- WhatsApp (dez/2026)
+//
+// Tela /noivos/whatsapp: Gisele e Victor mandam, cada um do próprio celular e ao mesmo
+// tempo, as mensagens para quem confirmou só com celular. A planilha guarda quem já
+// recebeu cada mensagem, para ninguém receber duas vezes. O texto das mensagens fica no
+// site (src/data/whatsapp.ts); aqui só a lista e as marcações.
+
+const WHATSAPP = {
+    MENSAGENS: ['primeiro', 'anonovo', 'semana', 'vespera', 'pos'],
+    QUEM: ['gisele', 'victor'],
+};
+
+/**
+ * Celular como o link do WhatsApp quer: só dígitos, com o 55. Formatos reais da planilha:
+ * "91992274844", 91992274844 (número), "91992274844.0", "91 99217-1027", "(91) 98884-7910",
+ * "celular (91-99926-3162". Com 10 ou 11 dígitos ganha o 55; só vale 55 + 10 ou 11 dígitos.
+ */
+function telefoneWhatsapp_(v) {
+    const s = String(v === null || v === undefined ? '' : v).trim().replace(/\.0+$/, '');
+    let d = s.replace(/\D/g, '');
+    if (d.length === 10 || d.length === 11) d = '55' + d;
+    return { telefone: d, valido: /^55\d{10,11}$/.test(d) };
+}
+
+/** O JSON da coluna `whatsapp_enviados`. Célula vazia ou quebrada vira {}. */
+function enviosWhatsapp_(v) {
+    try {
+        const o = JSON.parse(String(v || '') || '{}');
+        return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+    } catch (e) {
+        return {};
+    }
+}
+
+/**
+ * Quem recebe WhatsApp: confirmou `sim`, deixou celular (contato sem @) e não está na lista
+ * de fora das campanhas. Um telefone aparece uma vez só: fica a linha mais antiga, que é a
+ * que guarda as marcações. Se a resposta mais recente daquele telefone é `nao`, a pessoa
+ * sai da lista (mudou de ideia depois de confirmar).
+ *
+ * Telefone que não fecha 55 + 10 ou 11 dígitos vem com `invalido: true` e o contato como
+ * foi digitado, para correção à mão. Só sai daqui com a senha (admin_).
+ */
+function listarWhatsapp_() {
+    const fora = protocolosFora_(config_());
+    const porTelefone = {};
+    const ordem = [];
+    lerAba_(ABAS.CONVIDADOS).forEach(function (l) {
+        const contato = String(l.contato === null || l.contato === undefined ? '' : l.contato).trim();
+        const protocolo = String(l.protocolo || '').trim();
+        if (!contato || contato.indexOf('@') !== -1) return;
+        if (fora.indexOf(protocolo) !== -1) return;
+        const t = telefoneWhatsapp_(l.contato);
+        const chave = t.valido ? t.telefone : 'linha:' + l._linha;
+        const comparece = chaveTexto_(l.comparece);
+        let g = porTelefone[chave];
+        if (!g) {
+            g = porTelefone[chave] = { primeira: null, ultima: '' };
+            ordem.push(chave);
+        }
+        g.ultima = comparece;
+        if (comparece !== 'sim' || g.primeira) return;
+        const item = {
+            protocolo: protocolo,
+            nome: String(l.nome || '').trim(),
+            primeiroNome: primeiroNome_(l.nome),
+            telefone: t.telefone,
+            envios: enviosWhatsapp_(l.whatsapp_enviados),
+        };
+        if (!t.valido) {
+            item.invalido = true;
+            item.contato = contato;
+        }
+        g.primeira = item;
+    });
+    const pessoas = ordem
+        .map(function (k) { return porTelefone[k]; })
+        .filter(function (g) { return g.primeira && g.ultima === 'sim'; })
+        .map(function (g) { return g.primeira; });
+    return { ok: true, pessoas: pessoas, agora: isoBelem_(new Date()) };
+}
+
+/**
+ * Marca (ou desmarca, com `enviado: false`) uma mensagem como enviada para um convidado.
+ * Grava em `whatsapp_enviados` algo como {"primeiro":{"quem":"victor","em":"2026-12-13T10:32:00.000-03:00"}}.
+ *
+ * Quem marcou primeiro vale: se o outro já tinha marcado, a marcação dele fica e a resposta
+ * traz `ja: true`, para a tela avisar. Desfazer apaga a marcação, de quem for.
+ * Nunca registra telefone no Log.
+ */
+function marcarWhatsapp_(d) {
+    const protocolo = limpar_(d.protocolo, 20);
+    const mensagem = String(d.mensagem || '');
+    const quem = String(d.quem || '');
+    if (!protocolo) return { ok: false, msg: 'Convidado não informado.' };
+    if (WHATSAPP.MENSAGENS.indexOf(mensagem) === -1) return { ok: false, msg: 'Mensagem desconhecida.' };
+    if (WHATSAPP.QUEM.indexOf(quem) === -1) return { ok: false, msg: 'Diga quem está enviando: Gisele ou Victor.' };
+    if (typeof d.enviado !== 'boolean') return { ok: false, msg: 'Pedido incompleto.' };
+
+    garantirEsquema_();
+    const lock = LockService.getScriptLock();
+    try {
+        lock.waitLock(LIMITES.LOCK_MS);
+        const t = lerTabela_(ABAS.CONVIDADOS);
+        const col = t.cab.indexOf('whatsapp_enviados') + 1;
+        if (!col) return { ok: false, msg: 'A planilha ainda não tem a coluna whatsapp_enviados. Rode garantirEsquema() no editor.' };
+        const l = t.linhas.filter(function (x) { return String(x.protocolo || '').trim() === protocolo; })[0];
+        if (!l) return { ok: false, msg: 'Convidado não encontrado. Toque em Atualizar.' };
+
+        const envios = enviosWhatsapp_(l.whatsapp_enviados);
+        let ja = false;
+        if (d.enviado) {
+            if (envios[mensagem]) ja = envios[mensagem].quem !== quem;
+            else envios[mensagem] = { quem: quem, em: isoBelem_(new Date()) };
+        } else {
+            delete envios[mensagem];
+        }
+        t.aba.getRange(l._linha, col).setValue(Object.keys(envios).length ? JSON.stringify(envios) : '');
+        log_('info', 'whatsapp:' + (d.enviado ? 'marcar' : 'desfazer'), protocolo + ' · ' + mensagem + ' · ' + quem + (ja ? ' (já marcado)' : ''));
+        return { ok: true, protocolo: protocolo, envios: envios, ja: ja };
+    } finally {
+        lock.releaseLock();
+    }
+}
+
 // ---------------------------------------------------------------- operação (editor)
 
 /**
@@ -2187,9 +2342,7 @@ function enviarCampanha(chave) {
         aba.getRange(l._linha, iEnviados).setValue(feitas.join(','));
     };
 
-    const fora = cfg.campanha_fora === undefined
-        ? PROTOCOLOS_FORA
-        : String(cfg.campanha_fora).split(',').map(function (p) { return p.trim(); }).filter(Boolean);
+    const fora = protocolosFora_(cfg);
     const todas = lerAba_(ABAS.CONVIDADOS).filter(function (l) {
         // Só quem vai, e todos que vão: não há descadastro (ver `moldura_`).
         return String(l.comparece).toLowerCase() === 'sim' &&

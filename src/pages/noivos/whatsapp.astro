@@ -1,0 +1,118 @@
+---
+/**
+ * Área dos noivos: envio das mensagens de WhatsApp (dez/2026).
+ *
+ * Gisele e Victor mandam ao mesmo tempo, cada um do próprio celular. A tela mostra quem
+ * confirmou só com celular, abre o WhatsApp com a mensagem pronta e marca na planilha quem já
+ * recebeu (`marcarWhatsapp`), para um ver o que o outro mandou e ninguém receber duas vezes.
+ *
+ * Mesma proteção de /noivos/convidados: a senha vale no Apps Script a cada chamada. Fora da
+ * nav, fora do sitemap, `noindex`, e NÃO listar no robots.txt.
+ *
+ * Os textos estão em `src/data/whatsapp.ts`; o comportamento em `src/lib/admin-whatsapp.ts`.
+ */
+import Base from '../../layouts/Base.astro';
+import Abas from '../../components/noivos/Abas.astro';
+import Entrar from '../../components/noivos/Entrar.astro';
+import { MENSAGENS, REMETENTES } from '../../data/whatsapp';
+import '../../styles/noivos.css';
+
+const endpoint = import.meta.env.PUBLIC_BACKEND_URL ?? '';
+---
+
+<Base
+    titulo="Área dos noivos · WhatsApp"
+    descricao="Envio das mensagens de WhatsApp do casamento de Gisele e Victor."
+    atual="/noivos/whatsapp"
+    naoIndexar
+>
+    <header class="nv-cabeca inverso">
+        <div class="wrap">
+            <h1>WhatsApp</h1>
+            <p class="nv-cabeca__apoio">Área dos noivos</p>
+        </div>
+    </header>
+
+    <section class="nv-secao">
+        <div class="wrap" data-noivos data-endpoint={endpoint}>
+            <Abas atual="whatsapp" />
+
+            {
+                !endpoint && (
+                    <p class="nv-erro" role="alert">
+                        <strong>Endpoint não configurado.</strong> Defina <code>PUBLIC_BACKEND_URL</code> no
+                        ambiente.
+                    </p>
+                )
+            }
+
+            <Entrar />
+
+            <div data-conteudo hidden>
+                <fieldset class="nv-wa-quem" data-quem-escolha hidden>
+                    <legend>Quem está enviando?</legend>
+                    <p class="nv-nota">Fica guardado neste celular. Cada envio é registrado com o seu nome.</p>
+                    <div class="nv-acoes">
+                        {
+                            REMETENTES.map((r) => (
+                                <button type="button" class="botao botao--primario" data-quem={r.id}>
+                                    {r.nome}
+                                </button>
+                            ))
+                        }
+                    </div>
+                </fieldset>
+
+                <div data-painel hidden>
+                    <p class="nv-wa-eu">
+                        Enviando como <strong data-quem-nome></strong>.
+                        <button type="button" class="nv-wa-link" data-quem-trocar>Trocar</button>
+                    </p>
+
+                    <div class="nv-wa-abas" role="tablist" aria-label="Mensagem" data-abas>
+                        {
+                            MENSAGENS.map((m) => (
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    id={`aba-${m.chave}`}
+                                    aria-controls="painel-mensagem"
+                                    aria-selected="false"
+                                    data-aba={m.chave}
+                                >
+                                    <span>{m.rotulo}</span>
+                                    <span class="nv-wa-abas__conta" data-conta={m.chave}></span>
+                                </button>
+                            ))
+                        }
+                    </div>
+
+                    <div id="painel-mensagem" role="tabpanel" data-painel-mensagem>
+                        <details class="nv-wa-texto">
+                            <summary>Ver o texto da mensagem</summary>
+                            <p class="nv-wa-texto__corpo" data-texto></p>
+                        </details>
+
+                        <div class="nv-wa-barra">
+                            <p class="nv-wa-contador" data-contador aria-live="polite"></p>
+                            <label class="nv-wa-falta">
+                                <input type="checkbox" data-so-falta checked />
+                                <span>Só quem falta</span>
+                            </label>
+                            <button type="button" class="botao botao--fantasma" data-atualizar>Atualizar</button>
+                        </div>
+
+                        <p class="nv-mensagem" data-mensagem role="status" hidden></p>
+                        <p class="nv-estado" data-estado aria-live="polite"></p>
+                        <div data-lista></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+</Base>
+
+<script>
+    import { adminWhatsapp } from '../../lib/admin-whatsapp';
+    adminWhatsapp();
+</script>

@@ -1,0 +1,3 @@
+# As mensagens de WhatsApp vão para o link caractere por caractere: quebra de linha só LF,
+# mesmo em checkout no Windows (core.autocrlf), senão viram \r\n dentro do texto.
+src/data/whatsapp.ts text eol=lf
