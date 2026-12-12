@@ -176,10 +176,15 @@ Rode **`instalarGatilhos()`** uma vez. Cria um gatilho diário às 9h que dispar
 | Chave | Quando | Conteúdo |
 |---|---|---|
 | `confirmacao` | na hora do RSVP | "Sua confirmação: GV-0001" e link das informações |
-| `d30` | 30 dias antes | local, como chegar e traje |
-| `d7` | 7 dias antes | horário e endereço |
-| `d1` | véspera | "é amanhã" e link do Uber |
-| `pos` | 3 dias depois | agradecimento e link do pré-wedding |
+| `d30` | de 30 a 16 dias antes (o de 2026 foi agendado para 13/12, 10h, com `agendarDomingo()`) | data, local, traje e lista de presentes |
+| `anonovo` | de 15 a 8 dias antes: cai em 1º de janeiro | "Feliz Ano Novo", traje e lista de presentes |
+| `d7` | de 7 a 2 dias antes | horário, endereço e rotas |
+| `d1` | véspera | "é amanhã", horário em ponto (no assunto também) e link do Uber |
+| `pos` | de 3 a 10 dias depois | agradecimento e link do pré-wedding |
+
+Os textos aprovados pelos noivos em 12/12/2026 estão em `corpoTexto_` e `corpoHtml_`. As
+mensagens de WhatsApp de `src/data/whatsapp.ts` são a versão de cada um: mudou um e-mail,
+muda a mensagem correspondente.
 
 ### Regras que o código garante
 
@@ -354,7 +359,8 @@ contra a **API real**, com o token de teste em `MP_TOKEN_TESTE` (nunca no CI).
 Cada chegada deixa `mp_webhook · pagamento <id>` no `Log`. Reenvio não tem efeito: a
 conciliação é idempotente.
 
-**Mesas:** preencha a coluna `mesa` em `Convidados` à mão.
+**Mesas:** a coluna `mesa` continua em `Convidados`, mas nenhum e-mail fala de mesa (decisão
+dos noivos em 12/12/2026).
 
 ---
 

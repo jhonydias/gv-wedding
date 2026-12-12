@@ -236,7 +236,7 @@ export function criarAmbiente({ presentes = [], pagamentos = [], fetchImagem, co
             return {
                 getProjectTriggers: () => gatilhos.slice(),
                 deleteTrigger: (t) => { const i = gatilhos.indexOf(t); if (i !== -1) gatilhos.splice(i, 1); },
-                newTrigger: (fn) => ({ timeBased: () => ({ atHour: () => ({ everyDays: () => criar(fn) }), everyMinutes: () => criar(fn) }) }),
+                newTrigger: (fn) => ({ timeBased: () => ({ atHour: () => ({ everyDays: () => criar(fn) }), everyMinutes: () => criar(fn), at: () => criar(fn) }) }),
                 _gatilhos: () => gatilhos.map((t) => t.getHandlerFunction()),
             };
         })(),
@@ -247,7 +247,9 @@ export function criarAmbiente({ presentes = [], pagamentos = [], fetchImagem, co
     vm.runInContext(
         CODIGO + '\n;globalThis.__x = { doPost, doGet, COLUNAS, txidDe_, migrarCategorias, definirSenhaNoivos, definirTokenMercadoPago,' +
             ' varrerPagamentos, conciliar_, configurarMercadoPago, testePreferencia, enviarCampanha, lerAba_,' +
-            ' ligarTesteMercadoPago, desligarMercadoPago, limparTesteMercadoPago };',
+            ' ligarTesteMercadoPago, desligarMercadoPago, limparTesteMercadoPago,' +
+            ' campanhaDaVez_, primeiroNome_, corpoHtml_, corpoTexto_, assuntoDe_, problemaNaData_, CAMPANHAS, agendarDomingo, config_,' +
+            ' rodarCampanhas, moldura_ };',
         ctx,
     );
 
@@ -262,6 +264,8 @@ export function criarAmbiente({ presentes = [], pagamentos = [], fetchImagem, co
         ['email_noivos', 'noivos@exemplo.com'],
         ['evento_quando', '2027-01-16T20:00:00-03:00'],
         ['evento_local', 'Espaço FRA'],
+        ['evento_endereco', 'R. Cônego Jerônimo Pimentel, 124 - Umarizal, Belém - PA, 66055-000'],
+        ['campanha_fora', ''],
         ...config,
     ]);
     mkSheet('Log', [C.Log]);

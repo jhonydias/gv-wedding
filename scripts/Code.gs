@@ -111,13 +111,36 @@ const LIMITES = {
     RESERVA_QUOTA: 5,
 };
 
-/** Campanhas, em dias relativos ao evento. Negativo = antes. */
+/**
+ * Campanhas, em dias relativos ao evento. Negativo = antes.
+ *
+ * `ate` é o último "dias até o evento" em que a campanha ainda vale. Entre `-dias` e `ate`,
+ * o gatilho diário manda a campanha para quem ainda não recebeu: cobre o lote que estourou
+ * a cota (antes, a sobra "para amanhã" nunca era enviada) e quem confirmou depois do
+ * disparo. Fora da janela, não manda mais. As janelas não se sobrepõem.
+ *
+ * Nenhum assunto ou texto tem data digitada: tudo sai de `evento_quando` (task 16).
+ */
 const CAMPANHAS = [
-    { chave: 'd30', dias: -30, assunto: 'Faltam 30 dias! Tudo que você precisa saber' },
-    { chave: 'd7', dias: -7, assunto: 'É na próxima semana!' },
-    { chave: 'd1', dias: -1, assunto: 'É amanhã! Te esperamos lá' },
-    { chave: 'pos', dias: 3, assunto: 'Obrigado por estar com a gente' },
+    { chave: 'd30', dias: -30, ate: 16, assunto: '💌 Está chegando o nosso sim!' },
+    // Ano Novo: em 01/01 às 9h faltam 15,46 dias, e o `Math.round` dá 15. O envio cai no
+    // dia 1º, como os noivos pediram. A janela do D-30 termina em 16 para não encostar aqui.
+    { chave: 'anonovo', dias: -15, ate: 8, assunto: '🥂 Feliz Ano Novo! Falta pouco para o grande dia' },
+    { chave: 'd7', dias: -7, ate: 2, assunto: '📅 É na semana que vem! Tudo para você se programar' },
+    // O assunto do D-1 sai de `assuntoDe_`, com a hora de `evento_quando`.
+    { chave: 'd1', dias: -1, ate: 1, assunto: '💐 É amanhã!' },
+    { chave: 'pos', dias: 3, ate: -10, assunto: '❤️ Obrigado por fazer parte do nosso dia' },
 ];
+
+/**
+ * Linhas da aba Convidados que nunca recebem campanha: testes e os próprios noivos.
+ * Conferido na base em 11/12/2026. Uma chave `campanha_fora` na Config (protocolos
+ * separados por vírgula; vazia = ninguém) substitui esta lista sem republicar.
+ */
+const PROTOCOLOS_FORA = ['GV-0001', 'GV-0002', 'GV-0003', 'GV-0042', 'GV-0043'];
+
+/** Coordenadas da entrada do Espaço FRA. Iguais a `EVENTO.local` em `src/data/event.ts`. */
+const LOCAL_COORDS = { lat: -1.443622, lng: -48.488787 };
 
 // ============================================================ acesso à planilha
 
@@ -2087,17 +2110,40 @@ function enviarConfirmacao_(protocolo, d) {
 
 // ---------------------------------------------------------------- campanha
 
+/** A campanha cuja janela inclui `diasAte`, ou undefined. */
+function campanhaDaVez_(diasAte) {
+    return CAMPANHAS.filter(function (c) { return diasAte <= -c.dias && diasAte >= c.ate; })[0];
+}
+
+/**
+ * Dias inteiros até o evento. O gatilho roda entre 9h e 10h; com o evento às 20h, a fração
+ * do dia fica entre 0,42 e 0,46 e arredonda para baixo. Evento a partir das 21h passaria de
+ * 0,5 e anteciparia cada e-mail em um dia (task 16 §4.3).
+ */
+function diasAteEvento_(cfg) {
+    return Math.round((new Date(cfg.evento_quando).getTime() - Date.now()) / 86400000);
+}
+
+/**
+ * Trava contra a Config errada de 11/12/2026, quando o prazo do RSVP (23:59:59) foi colado
+ * em `evento_quando`. Início de festa tem minuto e segundo zerados e fica no futuro.
+ * Devolve a mensagem do problema, ou '' se está tudo certo.
+ */
+function problemaNaData_(cfg) {
+    const t = new Date(cfg.evento_quando);
+    if (isNaN(t.getTime())) return 'evento_quando ilegível: ' + cfg.evento_quando;
+    if (t.getTime() < Date.now()) return 'evento_quando já passou: ' + cfg.evento_quando;
+    if (t.getUTCMinutes() !== 0 || t.getUTCSeconds() !== 0) {
+        return 'evento_quando com horário quebrado (parece prazo, não início de festa): ' + cfg.evento_quando;
+    }
+    return '';
+}
+
 /** Gatilho diário. Decide qual campanha cabe hoje e manda um lote. */
 function rodarCampanhas() {
     const cfg = config_();
-    const evento = new Date(cfg.evento_quando).getTime();
-    const hoje = Date.now();
-    // O gatilho roda entre 9h e 10h; com o evento às 20h, a fração do dia fica entre 0,42 e
-    // 0,46 e arredonda para baixo. Evento a partir das 21h passaria de 0,5 e anteciparia
-    // cada e-mail em um dia (task 16 §4.3).
-    const diasAte = Math.round((evento - hoje) / 86400000);
-
-    const campanha = CAMPANHAS.filter(function (c) { return -c.dias === diasAte; })[0];
+    const diasAte = diasAteEvento_(cfg);
+    const campanha = campanhaDaVez_(diasAte);
     if (!campanha) {
         log_('info', 'campanha', 'nada para hoje (faltam ' + diasAte + ' dias)');
         return;
@@ -2111,93 +2157,315 @@ function rodarCampanhas() {
  * Idempotente: a chave entra em `emails_enviados` DEPOIS do envio bem-sucedido, e
  * cada disparo confere a lista antes. Sem isso, uma reexecução do gatilho manda tudo
  * de novo — e não dá para despublicar e-mail.
+ *
+ * Um e-mail recebe cada campanha uma vez só, mesmo confirmado em mais de uma linha: a
+ * linha repetida é marcada como enviada sem mandar de novo.
  */
 function enviarCampanha(chave) {
     const campanha = CAMPANHAS.filter(function (c) { return c.chave === chave; })[0];
     if (!campanha) throw new Error('Campanha desconhecida: ' + chave);
 
     const cfg = config_();
+    const problema = problemaNaData_(cfg);
+    if (problema) {
+        log_('erro', 'campanha:' + chave, 'NADA ENVIADO. ' + problema);
+        avisarNoivos_('[Casamento] Campanha ' + chave + ' não enviada',
+            'A campanha ' + chave + ' não foi enviada porque a Config está errada.\n\n' + problema +
+            '\n\nCorrija a célula evento_quando (texto simples, ex.: 2027-01-16T20:00:00-03:00) e rode de novo.');
+        return { enviados: 0, pulados: 0, duplicados: 0, restantes: 0, erro: problema };
+    }
+
     const aba = aba_(ABAS.CONVIDADOS);
     const iEnviados = COLUNAS.Convidados.indexOf('emails_enviados') + 1;
     const maxLote = Number(cfg.lote_email_max) || 80;
-
-    let enviados = 0;
-    let pulados = 0;
-
-    const alvos = lerAba_(ABAS.CONVIDADOS).filter(function (l) {
-        // Só quem vai, e todos que vão: não há descadastro (ver `moldura_`).
-        if (String(l.comparece).toLowerCase() !== 'sim') return false;
-        const feitas = String(l.emails_enviados || '').split(',');
-        return feitas.indexOf(chave) === -1;
-    });
-
-    for (let i = 0; i < alvos.length; i++) {
-        if (enviados >= maxLote) {
-            log_('info', 'campanha:' + chave, 'lote cheio, ' + (alvos.length - enviados) + ' para amanhã');
-            break;
-        }
-        const l = alvos[i];
-        const contato = String(l.contato);
-        if (contato.indexOf('@') === -1) { pulados++; continue; } // só celular: não dá e-mail
-
-        const ok = enviarEmail_(
-            contato,
-            campanha.assunto,
-            corpoTexto_(campanha.chave, l, cfg),
-            moldura_(campanha.assunto, corpoHtml_(campanha.chave, l, cfg)),
-        );
-        if (!ok) break; // cota estourou: para e retoma amanhã
-
+    const recebeu = function (l) {
+        return String(l.emails_enviados || '').split(',').indexOf(chave) !== -1;
+    };
+    const marcar = function (l) {
         const feitas = String(l.emails_enviados || '').split(',').filter(Boolean);
         feitas.push(chave);
         aba.getRange(l._linha, iEnviados).setValue(feitas.join(','));
+    };
+
+    const fora = cfg.campanha_fora === undefined
+        ? PROTOCOLOS_FORA
+        : String(cfg.campanha_fora).split(',').map(function (p) { return p.trim(); }).filter(Boolean);
+    const todas = lerAba_(ABAS.CONVIDADOS).filter(function (l) {
+        // Só quem vai, e todos que vão: não há descadastro (ver `moldura_`).
+        return String(l.comparece).toLowerCase() === 'sim' &&
+            fora.indexOf(String(l.protocolo).trim()) === -1;
+    });
+
+    // E-mails que já receberam esta campanha, em qualquer linha.
+    const jaFoi = {};
+    todas.forEach(function (l) { if (recebeu(l)) jaFoi[String(l.contato).trim().toLowerCase()] = true; });
+
+    const alvos = todas.filter(function (l) { return !recebeu(l); });
+
+    let enviados = 0;
+    let pulados = 0;
+    let duplicados = 0;
+    let i = 0;
+
+    for (; i < alvos.length; i++) {
+        if (enviados >= maxLote) {
+            log_('info', 'campanha:' + chave, 'lote cheio; o gatilho diário manda o resto amanhã, dentro da janela');
+            break;
+        }
+        const l = alvos[i];
+        const contato = String(l.contato).trim();
+        if (contato.indexOf('@') === -1) { pulados++; continue; } // só celular: vai pelo WhatsApp
+
+        const chaveEmail = contato.toLowerCase();
+        if (jaFoi[chaveEmail]) { marcar(l); duplicados++; continue; }
+
+        const assunto = assuntoDe_(campanha, cfg);
+        const ok = enviarEmail_(
+            contato,
+            assunto,
+            corpoTexto_(campanha.chave, l, cfg),
+            moldura_(assunto, corpoHtml_(campanha.chave, l, cfg)),
+        );
+        if (!ok) break; // cota estourou: para e retoma amanhã
+
+        marcar(l);
+        jaFoi[chaveEmail] = true;
         enviados++;
     }
 
-    log_('info', 'campanha:' + chave, { enviados: enviados, pulados: pulados, restantes: alvos.length - enviados });
-    return { enviados: enviados, pulados: pulados, restantes: alvos.length - enviados };
+    const resumo = { enviados: enviados, pulados: pulados, duplicados: duplicados, restantes: alvos.length - i };
+    log_('info', 'campanha:' + chave, resumo);
+    return resumo;
+}
+
+/** Assunto da campanha. O do D-1 leva a hora do evento, que sai da Config. */
+function assuntoDe_(campanha, cfg) {
+    if (campanha.chave === 'd1') return '💐 É amanhã! Começamos às ' + horaEvento_(cfg) + ' em ponto';
+    return campanha.assunto;
+}
+
+/**
+ * Como chamar a pessoa. "CLAUDINEIA SILVA" vira "Claudineia"; um casal na mesma linha
+ * ("Joaquim Pingarilho e Letícia Carvalho", "Lúcio Botelho e esposa Aparecida") vira
+ * "Joaquim e Letícia", "Lúcio e Aparecida".
+ */
+function primeiroNome_(nome) {
+    const cap = function (p) { return p ? p.charAt(0).toUpperCase() + p.slice(1).toLowerCase() : ''; };
+    const ignorar = ['esposa', 'esposo', 'marido', 'mulher', 'namorada', 'namorado', 'noiva', 'noivo'];
+    const partes = String(nome || '').trim().split(/\s+e\s+/i).map(function (parte) {
+        const palavras = parte.split(/\s+/).filter(function (w) { return ignorar.indexOf(w.toLowerCase()) === -1; });
+        return cap(palavras[0]);
+    }).filter(Boolean);
+    return partes.length ? partes.slice(0, 2).join(' e ') : 'querido convidado';
+}
+
+const DIAS_SEMANA_ = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+
+/** "Sábado, 16 de janeiro". Belém é UTC−03 o ano inteiro. */
+function diaDoEvento_(cfg) {
+    const local = new Date(new Date(cfg.evento_quando).getTime() - 3 * 3600000);
+    const dia = DIAS_SEMANA_[local.getUTCDay()];
+    return dia.charAt(0).toUpperCase() + dia.slice(1) + ', ' + dataEvento_(cfg);
+}
+
+/** Links de rota, iguais aos de `src/lib/mapas.ts`. */
+function linksDoLocal_(cfg) {
+    const lat = LOCAL_COORDS.lat;
+    const lng = LOCAL_COORDS.lng;
+    return {
+        maps: 'https://www.google.com/maps/dir/?api=1&destination=' + lat + ',' + lng,
+        waze: 'https://waze.com/ul?ll=' + lat + ',' + lng + '&navigate=yes',
+        uber: 'https://m.uber.com/ul/?action=setPickup&pickup=my_location' +
+            '&dropoff[latitude]=' + lat + '&dropoff[longitude]=' + lng +
+            '&dropoff[nickname]=' + encodeURIComponent(cfg.evento_local) +
+            '&dropoff[formatted_address]=' + encodeURIComponent(cfg.evento_endereco),
+    };
+}
+
+/** "Faltam 34 dias" / "Falta 1 dia". */
+function faltam_(cfg) {
+    const n = diasAteEvento_(cfg);
+    return n === 1 ? 'Falta 1 dia' : 'Faltam ' + n + ' dias';
 }
 
 function corpoTexto_(chave, l, cfg) {
-    const nome = String(l.nome).split(' ')[0];
-    const base = {
-        d30: 'Oi, ' + nome + '! Faltam 30 dias. ' + cfg.evento_local + ', ' + cfg.evento_endereco,
-        d7: 'Oi, ' + nome + '! É na próxima semana, dia ' + dataEvento_(cfg) + ', às ' + horaEvento_(cfg) + '.',
-        d1: 'É amanhã, ' + nome + '! ' + cfg.evento_local + ', ' + cfg.evento_endereco,
-        pos: 'Obrigado por estar com a gente, ' + nome + '!',
-    };
-    return base[chave] + '\n\n' + cfg.site_url + '/informacoes';
-}
-
-function corpoHtml_(chave, l, cfg) {
-    const nome = String(l.nome).split(' ')[0];
-    const btn = function (texto, href) {
-        return '<p><a href="' + href + '" style="display:inline-block;background:#F0994A;color:#1A1A1A;' +
-            'padding:12px 20px;text-decoration:none;font-weight:bold;font-size:13px;' +
-            'letter-spacing:.06em;text-transform:uppercase">' + texto + '</a></p>';
-    };
-    const info = cfg.site_url + '/informacoes';
+    const nome = primeiroNome_(l.nome);
+    const quando = diaDoEvento_(cfg) + ', às ' + horaEvento_(cfg);
+    const onde = cfg.evento_local + ', ' + cfg.evento_endereco;
+    const mapa = linksDoLocal_(cfg);
+    const site = cfg.site_url;
+    const ano = partesEmBelem_(cfg.evento_quando).ano;
+    const assina = '\n\nCom carinho,\nGisele & Victor';
 
     switch (chave) {
         case 'd30':
-            return '<p>Oi, ' + nome + '! Faltam 30 dias.</p>' +
-                '<p>Separamos tudo que você precisa: endereço, como chegar e traje.</p>' +
-                btn('Ver informações', info);
+            return 'Olá, ' + nome + '!\n\n' +
+                faltam_(cfg) + ' para o dia em que a gente vai dizer "sim", e cada vez que pensamos nele, pensamos também em quem vai estar lá. Que alegria saber que você vai!\n\n' +
+                quando + '\n' + onde + '\n\n' +
+                'O traje é passeio completo. Se estiver procurando vestido, a Closet das 2 preparou um desconto para as nossas convidadas. Os detalhes estão no site: ' + site + '/informacoes\n\n' +
+                'Sua presença já é o melhor presente. Se quiser deixar uma lembrança, preparamos uma lista com carinho: ' + site + '/presentes' + assina;
+        case 'anonovo':
+            return 'Olá, ' + nome + '! Feliz Ano Novo! 🥂\n\n' +
+                'Que ' + ano + ' chegue cheio de saúde, amor e alegria para você e para quem você ama. O nosso ano já começa com o dia mais especial das nossas vidas: ' + faltam_(cfg).toLowerCase() + ' para a gente se encontrar e celebrar.\n\n' +
+                'Para quem ainda está se organizando: o traje é passeio completo e o local é coberto. Tudo sobre o dia: ' + site + '/informacoes\n\n' +
+                'Se quiser nos presentear, escolhemos itens que vão fazer parte da nossa vida juntos. Também dá para contribuir com um PIX, de forma simples: ' + site + '/presentes' + assina;
         case 'd7':
-            return '<p>Oi, ' + nome + '! É na próxima semana, <strong>' + dataEvento_(cfg) +
-                ', às ' + horaEvento_(cfg) + '</strong>.</p>' +
-                '<p>' + cfg.evento_local + '<br>' + cfg.evento_endereco + '</p>' +
-                btn('Como chegar', info);
+            return 'Olá, ' + nome + '!\n\n' +
+                faltam_(cfg) + ', e queremos que você chegue tranquilo e aproveite cada minuto.\n\n' +
+                quando + '\n' + onde + '\nTraje: passeio completo. Local coberto.\n\n' +
+                'Chegue uns 20 minutos antes para pegar o início com calma.\n\n' +
+                'Google Maps: ' + mapa.maps + '\nWaze: ' + mapa.waze + '\nUber: ' + mapa.uber + '\n\n' +
+                'Ainda dá tempo de ver a lista de presentes, se quiser: ' + site + '/presentes' + assina;
         case 'd1':
-            return '<p><strong>É amanhã, ' + nome + '!</strong></p>' +
-                '<p>' + cfg.evento_local + '<br>' + cfg.evento_endereco + '<br>Às ' + horaEvento_(cfg) + '.</p>' +
-                btn('Chamar um carro', info);
+            return 'É amanhã, ' + nome + '!\n\n' +
+                'Estamos a poucas horas de um dos dias mais importantes das nossas vidas, e muito felizes por viver isso com você.\n\n' +
+                'Começamos às ' + horaEvento_(cfg) + ' em ponto, sem atrasos. Chegue uns 20 minutos antes para se acomodar com calma e não perder nenhum momento.\n\n' +
+                onde + '\n\n' +
+                'Chamar um Uber: ' + mapa.uber + '\nVer no mapa: ' + mapa.maps + '\n\n' +
+                'Se ainda não deu tempo de ver a lista de presentes ou o PIX, eles continuam no site: ' + site + '/presentes' +
+                '\n\nAté amanhã!\nGisele & Victor';
         case 'pos':
-            return '<p>Obrigado por estar com a gente, ' + nome + '. Foi tudo mais bonito com você lá.</p>' +
-                btn('Ver as fotos', cfg.site_url + '/pre-wedding');
+            return 'Olá, ' + nome + '!\n\n' +
+                'Ainda estamos vivendo cada momento do nosso casamento, e você faz parte dessas lembranças. Obrigado por ter celebrado com a gente.\n\n' +
+                'As fotos oficiais estão a caminho. Enquanto isso, que tal rever o nosso pré-wedding? ' + site + '/pre-wedding' +
+                '\n\nCom todo o nosso carinho,\nGisele & Victor';
         default:
-            return '<p>Oi, ' + nome + '!</p>';
+            return 'Olá, ' + nome + '!\n\n' + site;
     }
+}
+
+function corpoHtml_(chave, l, cfg) {
+    const nome = escHtml_(primeiroNome_(l.nome));
+    const site = cfg.site_url;
+    const mapa = linksDoLocal_(cfg);
+    const ano = partesEmBelem_(cfg.evento_quando).ano;
+    const p = function (html) { return '<p style="font-size:16px;line-height:1.55;margin:0 0 16px">' + html + '</p>'; };
+    const destaque = function (html) {
+        return '<p style="font-size:20px;line-height:1.4;margin:0 0 16px;padding:12px 16px;background:#fff;border-left:4px solid #F0994A">' + html + '</p>';
+    };
+    const btn = function (texto, href) {
+        return '<p style="margin:0 0 16px"><a href="' + href + '" style="display:inline-block;background:#F0994A;color:#1A1A1A;' +
+            'padding:12px 20px;text-decoration:none;font-weight:bold;font-size:13px;font-family:Arial,sans-serif;' +
+            'letter-spacing:.06em;text-transform:uppercase">' + texto + '</a></p>';
+    };
+    const link = function (texto, href) { return '<a href="' + href + '" style="color:#743D05">' + texto + '</a>'; };
+    const quando = '<strong>' + diaDoEvento_(cfg) + ', às ' + horaEvento_(cfg) + '</strong>';
+    const onde = cfg.evento_local + ', ' + cfg.evento_endereco;
+    const assina = p('Com carinho,<br>Gisele &amp; Victor');
+
+    switch (chave) {
+        case 'd30':
+            return p('Olá, ' + nome + '!') +
+                p(faltam_(cfg) + ' para o dia em que a gente vai dizer "sim", e cada vez que pensamos nele, pensamos também em quem vai estar lá. Que alegria saber que você vai!') +
+                p(quando + '<br>' + onde) +
+                p('O traje é <strong>passeio completo</strong>. Se estiver procurando vestido, a Closet das 2 preparou um desconto para as nossas convidadas. Os detalhes estão no site.') +
+                btn('Ver informações', site + '/informacoes') +
+                p('Sua presença já é o melhor presente. Se quiser deixar uma lembrança, preparamos uma lista com carinho:') +
+                btn('Ver lista de presentes', site + '/presentes') +
+                assina;
+        case 'anonovo':
+            return p('Olá, ' + nome + '! <strong>Feliz Ano Novo!</strong> 🥂') +
+                p('Que ' + ano + ' chegue cheio de saúde, amor e alegria para você e para quem você ama. O nosso ano já começa com o dia mais especial das nossas vidas: ' + faltam_(cfg).toLowerCase() + ' para a gente se encontrar e celebrar.') +
+                p('Para quem ainda está se organizando: o traje é <strong>passeio completo</strong> e o local é coberto. ' + link('Ver informações do dia', site + '/informacoes')) +
+                p('Se quiser nos presentear, escolhemos itens que vão fazer parte da nossa vida juntos. Também dá para contribuir com um PIX, de forma simples.') +
+                btn('Ver lista de presentes', site + '/presentes') +
+                assina;
+        case 'd7':
+            return p('Olá, ' + nome + '!') +
+                p(faltam_(cfg) + ', e queremos que você chegue tranquilo e aproveite cada minuto.') +
+                p('📅 ' + quando + '<br>📍 <strong>' + cfg.evento_local + '</strong>, ' + cfg.evento_endereco + '<br>👗 Passeio completo · local coberto') +
+                p('Chegue uns 20 minutos antes para pegar o início com calma.') +
+                btn('Abrir no Google Maps', mapa.maps) +
+                p(link('Abrir no Waze', mapa.waze) + ' &nbsp;·&nbsp; ' + link('Chamar um Uber', mapa.uber)) +
+                p('Ainda dá tempo de ver a ' + link('lista de presentes', site + '/presentes') + ', se quiser.') +
+                assina;
+        case 'd1':
+            return p('<strong>É amanhã, ' + nome + '!</strong> 💐') +
+                p('Estamos a poucas horas de um dos dias mais importantes das nossas vidas, e muito felizes por viver isso com você.') +
+                destaque('⏰ Começamos às <strong>' + horaEvento_(cfg) + ' em ponto</strong>, sem atrasos.') +
+                p('Chegue uns 20 minutos antes para se acomodar com calma e não perder nenhum momento.') +
+                p('📍 ' + onde) +
+                btn('Chamar um Uber', mapa.uber) +
+                p(link('Ver no mapa', mapa.maps)) +
+                p('Se ainda não deu tempo de ver a ' + link('lista de presentes ou o PIX', site + '/presentes') + ', eles continuam no site.') +
+                p('Até amanhã!<br>Gisele &amp; Victor');
+        case 'pos':
+            return p('Olá, ' + nome + '!') +
+                p('Ainda estamos vivendo cada momento do nosso casamento, e você faz parte dessas lembranças. Obrigado por ter celebrado com a gente.') +
+                p('As fotos oficiais estão a caminho. Enquanto isso, que tal rever o nosso pré-wedding?') +
+                btn('Ver fotos', site + '/pre-wedding') +
+                p('Com todo o nosso carinho,<br>Gisele &amp; Victor');
+        default:
+            return p('Olá, ' + nome + '!');
+    }
+}
+
+/** O nome vem do formulário: escapar antes de pôr no HTML do e-mail. */
+function escHtml_(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// ---------------------------------------------------------------- campanha: operação (editor)
+
+/**
+ * Manda UMA campanha para um endereço, com um convidado fictício, para os noivos aprovarem.
+ * Ignora `modo_simulacao`, não grava em `emails_enviados` e põe [TESTE] no assunto.
+ * Ex.: enviarTeste('d1', 'giseleevictorcasamento@gmail.com')
+ *
+ * O "Faltam N dias" sai do dia em que o teste roda, não do dia do envio real.
+ */
+function enviarTeste(chave, email) {
+    const campanha = CAMPANHAS.filter(function (c) { return c.chave === chave; })[0];
+    if (!campanha) throw new Error('Campanha desconhecida: ' + chave);
+    if (String(email || '').indexOf('@') === -1) throw new Error('Informe o e-mail de destino.');
+    const cfg = config_();
+    const problema = problemaNaData_(cfg);
+    if (problema) throw new Error(problema);
+    const falso = { nome: 'Beatriz Teste' };
+    const assunto = '[TESTE] ' + assuntoDe_(campanha, cfg);
+    MailApp.sendEmail(email, assunto, corpoTexto_(chave, falso, cfg), {
+        name: 'Gisele & Victor',
+        htmlBody: moldura_(assunto, corpoHtml_(chave, falso, cfg)),
+    });
+    log_('info', 'enviarTeste', { chave: chave, para: email });
+    return 'enviado para ' + email;
+}
+
+/** Atalhos para o editor: testes de todas as campanhas, para os noivos e para o Jhony. */
+function enviarTestesTodos() {
+    const para = ['giseleevictorcasamento@gmail.com', 'jhonymarlon@gmail.com'];
+    CAMPANHAS.forEach(function (c) { para.forEach(function (e) { enviarTeste(c.chave, e); }); });
+}
+
+/** Primeiro envio, antecipado a pedido dos noivos (domingo, 13/12/2026). */
+function enviarD30() {
+    return enviarCampanha('d30');
+}
+
+/**
+ * Agenda o `enviarD30` para domingo, 13/12/2026, às 10h de Belém. Rode UMA VEZ.
+ * Rodar de novo troca o agendamento, não duplica.
+ */
+function agendarDomingo() {
+    const quando = new Date('2026-12-13T10:00:00-03:00');
+    if (quando.getTime() < Date.now()) throw new Error('Domingo, 13/12, 10h já passou.');
+    const problema = problemaNaData_(config_());
+    if (problema) throw new Error('Corrija a Config antes de agendar. ' + problema);
+    ScriptApp.getProjectTriggers().forEach(function (t) {
+        if (t.getHandlerFunction() === 'enviarD30') ScriptApp.deleteTrigger(t);
+    });
+    ScriptApp.newTrigger('enviarD30').timeBased().at(quando).create();
+    log_('info', 'agendarDomingo', 'enviarD30 em ' + quando.toISOString());
+    return 'agendado: d30 em 13/12/2026 às 10h (Belém)';
+}
+
+/** Lista no Log quem confirmou só com celular, para o WhatsApp. Não envia nada. */
+function listarSemEmail() {
+    const lista = lerAba_(ABAS.CONVIDADOS).filter(function (l) {
+        return String(l.comparece).toLowerCase() === 'sim' && String(l.contato).indexOf('@') === -1;
+    }).map(function (l) { return l.protocolo + ' · ' + l.nome + ' · ' + l.contato; });
+    Logger.log(lista.length + ' sem e-mail:\n' + lista.join('\n'));
+    return lista;
 }
 
 // ============================================================ utilitários
@@ -2420,12 +2688,13 @@ function testeLeitura() {
 function testeDatas() {
     const cfg = config_();
     const falso = { nome: 'Teste da Silva', protocolo: 'TESTE' };
-    Logger.log('evento: ' + dataEvento_(cfg, true) + ', às ' + horaEvento_(cfg));
+    Logger.log('evento: ' + diaDoEvento_(cfg) + ', às ' + horaEvento_(cfg) + ' · ' + faltam_(cfg));
+    Logger.log('problema na data: ' + (problemaNaData_(cfg) || 'nenhum'));
     Logger.log('prazo: ' + (cfg.rsvp_ate ? prazoRsvp_(cfg) : '(sem prazo)') +
         ' · encerrado: ' + prazoEncerrado_(cfg));
-    ['d7', 'd1'].forEach(function (c) {
-        Logger.log(c + ' texto: ' + corpoTexto_(c, falso, cfg));
-        Logger.log(c + ' html: ' + corpoHtml_(c, falso, cfg));
+    CAMPANHAS.forEach(function (c) {
+        Logger.log(c.chave + ' assunto: ' + assuntoDe_(c, cfg));
+        Logger.log(c.chave + ' texto: ' + corpoTexto_(c.chave, falso, cfg));
     });
     Logger.log('moldura: ' + moldura_('Título', '').slice(0, 600));
 }
