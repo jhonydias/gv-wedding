@@ -162,3 +162,53 @@ test('agendarDomingo cria um gatilho único e não duplica', () => {
     const g = a.ctx.ScriptApp._gatilhos().filter((f) => f === 'enviarD30');
     assert.equal(g.length, 1);
 });
+
+test('endereço recusado pelo Gmail não para a campanha: os outros recebem, e os noivos são avisados', () => {
+    const a = criarAmbiente({ config: [['modo_simulacao', 'FALSE']] });
+    rsvp(a, 'Ana Primeira', 'ana@t.com');
+    rsvp(a, 'Joao Ruim', 'joão@gmail..com');
+    rsvp(a, 'Carla Terceira', 'carla@t.com');
+    rsvp(a, 'Davi Quarto', 'davi@t.com');
+    const enviados = [];
+    a.ctx.MailApp.sendEmail = (para, assunto) => {
+        if (/\.\.|[^\x00-\x7f]/.test(para)) throw new Error('Invalid email: ' + para);
+        enviados.push([para, assunto]);
+    };
+
+    const res = a.x.enviarCampanha('d30');
+    assert.equal(res.enviados, 3);
+    assert.equal(res.falhas, 1);
+    assert.deepEqual([...res.falharam], ['GV-0002']);
+    assert.equal(res.restantes, 0);
+    assert.deepEqual(marcados(a, 'd30'), ['Ana Primeira', 'Carla Terceira', 'Davi Quarto']);
+    assert.ok(enviados.some(([para, assunto]) => para === 'noivos@exemplo.com' && /não saiu para 1/.test(assunto)));
+
+    // no dia seguinte, só o endereço ruim é tentado de novo
+    enviados.length = 0;
+    const de_novo = a.x.enviarCampanha('d30');
+    assert.equal(de_novo.enviados, 0);
+    assert.equal(de_novo.falhas, 1);
+});
+
+test('três recusas seguidas param a campanha (problema geral, não um endereço)', () => {
+    const a = criarAmbiente({ config: [['modo_simulacao', 'FALSE']] });
+    for (const n of ['Ana', 'Bia', 'Caio', 'Duda', 'Eva']) rsvp(a, n + ' Silva', n.toLowerCase() + '@t.com');
+    a.ctx.MailApp.sendEmail = (para) => {
+        if (para !== 'noivos@exemplo.com') throw new Error('Service invoked too many times');
+    };
+    const res = a.x.enviarCampanha('d30');
+    assert.equal(res.enviados, 0);
+    assert.equal(res.falhas, 3);
+    assert.equal(res.restantes, 2);
+});
+
+test('cota no fim: para e não conta como falha', () => {
+    const a = criarAmbiente({ config: [['modo_simulacao', 'FALSE']] });
+    rsvp(a, 'Ana Primeira', 'ana@t.com');
+    rsvp(a, 'Bia Segunda', 'bia@t.com');
+    a.ctx.MailApp.getRemainingDailyQuota = () => 5;
+    const res = a.x.enviarCampanha('d30');
+    assert.equal(res.enviados, 0);
+    assert.equal(res.falhas, 0);
+    assert.equal(res.restantes, 2);
+});

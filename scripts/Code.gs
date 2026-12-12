@@ -112,6 +112,8 @@ const LIMITES = {
     CACHE_STATUS_S: 60,
     /** Folga na cota do Gmail: nunca gastar os últimos N envios do dia. */
     RESERVA_QUOTA: 5,
+    /** Erros de envio seguidos numa campanha: a partir daqui é problema geral, não um endereço. */
+    FALHAS_SEGUIDAS: 3,
 };
 
 /**
@@ -2202,27 +2204,37 @@ function conciliarAgora(ref) {
  * Devolve true se enviou (ou simulou), false se não deu.
  */
 function enviarEmail_(para, assunto, textoPuro, html) {
+    return tentarEmail_(para, assunto, textoPuro, html) === 'ok';
+}
+
+/**
+ * O mesmo envio, dizendo por que não foi: 'ok', 'cota' (acabou a cota do dia: parar e
+ * retomar amanhã) ou 'erro' (o Gmail recusou, por exemplo um endereço malformado como
+ * "ana@gmail..com", que passa no `contatoValido_`). A campanha só para na cota; no erro,
+ * segue para o próximo convidado.
+ */
+function tentarEmail_(para, assunto, textoPuro, html) {
     const cfg = config_();
 
     if (ehVerdadeiro_(cfg.modo_simulacao)) {
         log_('simulacao', 'email', { para: para, assunto: assunto });
-        return true;
+        return 'ok';
     }
 
     const restante = MailApp.getRemainingDailyQuota();
     if (restante <= LIMITES.RESERVA_QUOTA) {
         log_('aviso', 'email:cota', 'restam ' + restante + ', parando');
-        return false;
+        return 'cota';
     }
 
     try {
         const opcoes = { name: 'Gisele & Victor' };
         if (html) opcoes.htmlBody = html;
         MailApp.sendEmail(para, assunto, textoPuro, opcoes);
-        return true;
+        return 'ok';
     } catch (err) {
         log_('erro', 'email', String(err));
-        return false;
+        return 'erro';
     }
 }
 
@@ -2358,6 +2370,8 @@ function enviarCampanha(chave) {
     let enviados = 0;
     let pulados = 0;
     let duplicados = 0;
+    let seguidas = 0;
+    const falharam = [];
     let i = 0;
 
     for (; i < alvos.length; i++) {
@@ -2373,21 +2387,44 @@ function enviarCampanha(chave) {
         if (jaFoi[chaveEmail]) { marcar(l); duplicados++; continue; }
 
         const assunto = assuntoDe_(campanha, cfg);
-        const ok = enviarEmail_(
+        const r = tentarEmail_(
             contato,
             assunto,
             corpoTexto_(campanha.chave, l, cfg),
             moldura_(assunto, corpoHtml_(campanha.chave, l, cfg)),
         );
-        if (!ok) break; // cota estourou: para e retoma amanhã
+        if (r === 'cota') break; // cota estourou: para e retoma amanhã
+        if (r === 'erro') {
+            // Endereço recusado: não marca (o gatilho tenta de novo amanhã) e segue para o
+            // próximo. Antes, um endereço ruim parava a campanha inteira, todo dia, no mesmo
+            // lugar. Vários erros seguidos já não é endereço, é o Gmail: aí para.
+            falharam.push(String(l.protocolo));
+            if (++seguidas >= LIMITES.FALHAS_SEGUIDAS) {
+                log_('erro', 'campanha:' + chave, seguidas + ' falhas seguidas; parando');
+                i++;
+                break;
+            }
+            continue;
+        }
+        seguidas = 0;
 
         marcar(l);
         jaFoi[chaveEmail] = true;
         enviados++;
     }
 
-    const resumo = { enviados: enviados, pulados: pulados, duplicados: duplicados, restantes: alvos.length - i };
+    const resumo = {
+        enviados: enviados, pulados: pulados, duplicados: duplicados,
+        falhas: falharam.length, restantes: alvos.length - i,
+    };
+    if (falharam.length) resumo.falharam = falharam;
     log_('info', 'campanha:' + chave, resumo);
+    if (falharam.length) {
+        avisarNoivos_('[Casamento] E-mail ' + chave + ' não saiu para ' + falharam.length + ' convidado(s)',
+            'O Gmail recusou o envio da campanha ' + chave + ' para: ' + falharam.join(', ') +
+            '.\n\nConfira o e-mail dessas linhas na aba Convidados. Corrigido, o gatilho diário tenta de novo ' +
+            'enquanto a campanha estiver na janela. Detalhes na aba Log.');
+    }
     return resumo;
 }
 
