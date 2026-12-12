@@ -17,7 +17,10 @@ export interface ItemNav {
 
 export const MENU: readonly ItemNav[] = [
     { rotulo: 'Início', href: '/', pronto: true },
-    { rotulo: 'Nossa história', href: '/historia', pronto: false }, // task 04
+    // Dez/2026: as fotos da festa, de um Drive em que os próprios convidados vão subir as
+    // fotos. A página ainda não existe; quando existir, virar `pronto` para true. No menu,
+    // "Fotos da festa": "Fotos do casamento" (o título do card da home) estoura a nav em 1024 px.
+    { rotulo: 'Fotos da festa', href: '/fotos', pronto: false },
     { rotulo: 'Pré-wedding', href: '/pre-wedding', pronto: true }, // task 05, renomeada na 11
     { rotulo: 'Presentes', href: '/presentes', pronto: true }, // task 07
     { rotulo: 'Informações', href: '/informacoes', pronto: true }, // task 08

@@ -14,10 +14,10 @@ const BASE =
         ? process.argv[process.argv.indexOf('--url') + 1]
         : 'http://localhost:4321';
 
-const ROTAS = ['/', '/historia', '/pre-wedding', '/confirmar', '/presentes', '/informacoes'];
+const ROTAS = ['/', '/pre-wedding', '/confirmar', '/presentes', '/informacoes'];
 
 /** Páginas com `noindex` intencional — a nota de SEO não se aplica a elas. */
-const NOINDEX = ['/historia', '/confirmar'];
+const NOINDEX = ['/confirmar'];
 
 const TETOS = {
     performance: 0.95,
@@ -61,7 +61,7 @@ try {
         for (const [id, teto] of Object.entries(TETOS)) {
             const s = lhr.categories[id]?.score ?? 0;
             if (s >= teto) continue;
-            // /historia e /confirmar mandam `noindex` de propósito, e o Lighthouse
+            // /confirmar manda `noindex` de propósito, e o Lighthouse
             // desconta a categoria SEO inteira por isso (`is-crawlable`). Não é defeito.
             if (id === 'seo' && NOINDEX.includes(rota)) {
                 console.log(`  (${rota}: SEO ${Math.round(s * 100)} — esperado, a página é noindex)`);

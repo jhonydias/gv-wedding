@@ -3,17 +3,19 @@ import { Image } from 'astro:assets';
 import { rota } from '../lib/url';
 import { MENU } from '../data/nav';
 
-import fHistoria from '../assets/fotos/gv-04-beijo-inclinado.jpg';
+import fFotos from '../assets/fotos/gv-04-beijo-inclinado.jpg';
 import fPreWedding from '../assets/fotos/gv-03-danca-luzes.jpg';
 import fPresentes from '../assets/fotos/gv-10-abraco-oculos.jpg';
 import fInformacoes from '../assets/fotos/gv-07-caminhada-bandeirinhas.jpg';
 
 const CARDS = [
     {
-        href: '/historia',
-        titulo: 'Nossa história',
-        apoio: 'De onde a gente veio até aqui',
-        foto: fHistoria,
+        // Em breve: as fotos da festa, reunidas num Drive em que os convidados também vão
+        // subir as fotos deles. Fica "Em breve" enquanto o item do MENU não estiver pronto.
+        href: '/fotos',
+        titulo: 'Fotos do casamento',
+        apoio: 'As fotos da festa, tiradas por todo mundo',
+        foto: fFotos,
         alt: 'Gisele e Victor se beijando numa ruela estreita de pedra',
     },
     {

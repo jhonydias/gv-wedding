@@ -44,7 +44,7 @@ function fragmentar(el: HTMLElement): HTMLElement[] {
     /*
      * `replaceChildren` de uma vez, e NUNCA `textContent = ''` seguido de appends.
      * Esvaziar primeiro colapsa a altura do elemento por um quadro e empurra a página
-     * inteira — o Lighthouse mediu CLS 0.142 em /historia por causa disso.
+     * inteira — o Lighthouse mediu CLS 0.142 numa página interna por causa disso.
      */
     el.replaceChildren(...nos);
     return spans;

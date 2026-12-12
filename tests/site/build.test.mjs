@@ -42,3 +42,19 @@ test('a área dos noivos não entra no sitemap nem no robots.txt', () => {
     assert.doesNotMatch(s, /noivos/);
     assert.doesNotMatch(ler('robots.txt'), /noivos/);
 });
+
+test('a página antiga sobre o casal virou redirect para a home, fora do sitemap', () => {
+    const html = ler('historia/index.html');
+    assert.match(html, /http-equiv="refresh" content="0;url=\/"/);
+    assert.doesNotMatch(sitemap(), /historia/);
+});
+
+test('home: "Fotos do casamento" no lugar da história, em breve e sem link', () => {
+    const html = ler('index.html');
+    assert.doesNotMatch(html, /hist[óo]ria/i);
+    assert.match(html, /Fotos do casamento/);
+    assert.doesNotMatch(html, /href="\/fotos"/);
+    const card = html.slice(html.search(/>Fotos do casamento<\/span><\/h3>/));
+    assert.match(card.slice(0, 300), /Em breve/);
+    assert.ok(!fs.existsSync(dist('fotos/index.html')));
+});

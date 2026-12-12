@@ -1,5 +1,5 @@
 User-agent: *
 Allow: /
 
-# /confirmar e /historia saem do sitemap e mandam noindex. Ver astro.config.mjs
+# /confirmar sai do sitemap e manda noindex. Ver astro.config.mjs
 Sitemap: https://giseleevictor.com.br/sitemap-index.xml

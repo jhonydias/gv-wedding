@@ -15,14 +15,17 @@ export default defineConfig({
     // Nenhum domínio externo de imagem: tudo é processado no build e servido daqui.
     image: { domains: [] },
 
+    // Dez/2026: a página antiga sobre o casal saiu do site. Link antigo cai na home, não no 404.
+    redirects: {
+        '/historia': '/',
+    },
+
     integrations: [
         sitemap({
             // /confirmar é formulário — não faz sentido indexar.
-            // /historia sai enquanto não tiver conteúdo (a página já manda `noindex`).
             // /noivos é a área dos noivos (task 17): nem sitemap, nem robots.txt.
             filter: (pagina) =>
                 !pagina.includes('/confirmar') &&
-                !pagina.includes('/historia') &&
                 !pagina.includes('/noivos') &&
                 // Retorno do Mercado Pago (task 22): só faz sentido com uma ref na URL.
                 !pagina.includes('/presentes/obrigado'),
